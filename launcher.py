@@ -27,7 +27,7 @@ OWNER = int(os.getenv("BOT_ADMIN_ID") or "0")
 DATA = Path(os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "/data")
 ROOT = Path(__file__).resolve().parent
 START_DELAY = {'support': 0, 'jpn': 10, 'oyama': 20}
-SECRET_NAMES = {x[1] for x in APPS} | {"MISTRAL_API_KEY"}
+SECRET_NAMES = {x[1] for x in APPS} | {"MISTRAL_API_KEY", "CLOUDFLARE_AI_TOKEN"}
 
 
 def import_zip(raw, destination, expected_tables):
@@ -116,7 +116,8 @@ async def run_one(session, app):
         try:
             token = os.getenv(token_var)
             expected = os.getenv(f"{name.upper()}_BOT_USERNAME", "").lstrip("@").lower()
-            if not token or not OWNER or not expected or (name == "oyama" and not os.getenv("MISTRAL_API_KEY")):
+            cloud_ai = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_AI_TOKEN"))
+            if not token or not OWNER or not expected:
                 print(f"{name}: waiting for Railway Variables")
                 await asyncio.sleep(60)
                 continue
@@ -135,7 +136,9 @@ async def run_one(session, app):
             env.update({app_token_var: token, "DB_PATH": str(db), "ADMIN_ID": str(OWNER),
                         "ADMIN_USER_IDS": str(OWNER), "TIMEZONE": "Asia/Tashkent"})
             if name == "oyama":
-                env["MISTRAL_API_KEY"] = os.environ["MISTRAL_API_KEY"]
+                env["MISTRAL_API_KEY"] = os.getenv("MISTRAL_API_KEY") or "disabled"
+                if cloud_ai:
+                    env["CLOUDFLARE_AI_TOKEN"] = os.environ["CLOUDFLARE_AI_TOKEN"]
             child = mp.get_context("forkserver").Process(
                 target=run_source, args=(str(ROOT / name), entry, env), name=name)
             child.start()

@@ -2,3 +2,4 @@
 !Dockerfile
 !launcher.py
 !patch_sources.py
+!chat_provider.py
