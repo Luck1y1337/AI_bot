@@ -18,3 +18,6 @@ edit("oyama/config/settings.py", "class Settings(BaseModel):\n",
 
 edit("jpn/locales.py", "{lang}", "{language_name}")
 edit("jpn/handlers/settings.py", "lang=lang_name,", "language_name=lang_name,")
+
+edit("oyama/main.py", "    mistral = MistralClient(settings.MISTRAL_API_KEY)\n",
+     "    mistral = MistralClient(settings.MISTRAL_API_KEY)\n    ai_probe = asyncio.create_task(mistral.probe())\n")

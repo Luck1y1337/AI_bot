@@ -23,7 +23,7 @@ class MistralClient:
         self.error_until = 0.0
         if self.cloudflare:
             self.url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions"
-            self.model = "@cf/google/gemma-4-26b-a4b-it"
+            self.model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
             key = token
         else:
             self.url = "https://api.mistral.ai/v1/chat/completions"
@@ -42,8 +42,11 @@ class MistralClient:
             if msg.get("role") in {"user", "assistant"} and isinstance(msg.get("content"), str):
                 messages.append({"role": msg["role"], "content": msg["content"][:1000]})
         messages.append({"role": "user", "content": prompt[:2500]})
-        data = {"model": self.model, "messages": messages, "max_tokens": 420}
-        for attempt in range(2):
+        models = ([self.model, "@cf/google/gemma-4-26b-a4b-it"] if self.cloudflare
+                  else [self.model, self.model])
+        for attempt, model in enumerate(models):
+            data = {"model": model, "messages": messages,
+                    "max_tokens": 960 if self.cloudflare and attempt else 400}
             try:
                 res = await self.client.post(self.url, headers=self.headers, json=data)
                 if res.status_code >= 400:
@@ -53,20 +56,41 @@ class MistralClient:
                     if res.status_code not in TEMPORARY or res.status_code == 429:
                         break
                 else:
-                    content = res.json()["choices"][0]["message"]["content"]
+                    body = res.json()
+                    choice = (body.get("choices") or [{}])[0]
+                    content = (choice.get("message") or {}).get("content")
+                    if isinstance(content, list):
+                        content = "".join(p.get("text", "") for p in content
+                                          if isinstance(p, dict) and p.get("type") in {"text", "output_text"})
                     if isinstance(content, str) and content.strip():
                         clean = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
                         if clean and "<think>" not in clean:
+                            logger.info("Oyama provider produced visible text (%d characters)", len(clean))
                             return clean
-                    break
+                    reason = choice.get("finish_reason")
+                    logger.warning("Oyama provider returned no visible text (finish=%s)",
+                                   reason if reason in {"stop", "length", "content_filter", "tool_calls"} else "unknown")
+                    if not self.cloudflare or reason == "content_filter":
+                        break
             except httpx.TransportError as err:
                 logger.warning("Oyama provider connection issue: %s", type(err).__name__)
             except (ValueError, TypeError, KeyError, IndexError):
                 logger.warning("Oyama provider returned an unexpected format")
-                break
+                if not self.cloudflare:
+                    break
             if attempt == 0:
                 await asyncio.sleep(1)
         return UNAVAILABLE
+
+    async def probe(self):
+        if not self.cloudflare:
+            return
+        try:
+            answer = await asyncio.wait_for(self.generate_response(
+                "Ответь одним словом: готово.", "Это технический тест. Следуй инструкции."), timeout=12)
+            logger.info("Oyama synthetic reply check: %s", "PASS" if answer != UNAVAILABLE else "unavailable")
+        except asyncio.TimeoutError:
+            logger.warning("Oyama synthetic reply check: timed out")
 
     async def analyze_image(self, image_url: str) -> str:
         # Avoid disclosing the Telegram bot token embedded in private file URLs.
