@@ -15,3 +15,6 @@ edit("oyama/config/settings.py", "from pydantic import BaseModel, field_validato
      "from pydantic import BaseModel, ConfigDict, field_validator")
 edit("oyama/config/settings.py", "class Settings(BaseModel):\n",
      "class Settings(BaseModel):\n    model_config = ConfigDict(hide_input_in_errors=True)\n")
+
+edit("jpn/locales.py", "{lang}", "{language_name}")
+edit("jpn/handlers/settings.py", "lang=lang_name,", "language_name=lang_name,")
