@@ -24,6 +24,7 @@ LIMIT = 10 * 1024 * 1024
 OWNER = int(os.getenv("BOT_ADMIN_ID") or "0")
 DATA = Path(os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or "/data")
 ROOT = Path(__file__).resolve().parent
+START_DELAY = {'support': 0, 'jpn': 10, 'oyama': 20}
 SECRET_NAMES = {x[1] for x in APPS} | {"MISTRAL_API_KEY"}
 
 
@@ -99,6 +100,7 @@ async def restore(session, token, destination, tables):
 
 async def run_one(session, app):
     name, token_var, app_token_var, entry, filename, tables = app
+    await asyncio.sleep(START_DELAY[name])
     while True:
         child = None
         try:
@@ -126,7 +128,11 @@ async def run_one(session, app):
                 env["MISTRAL_API_KEY"] = os.environ["MISTRAL_API_KEY"]
             child = await asyncio.create_subprocess_exec(sys.executable, entry, cwd=ROOT / name, env=env)
             print(f"{name}: worker started")
-            print(f"{name}: worker exited with code {await child.wait()}")
+            code = await child.wait()
+            print(f"{name}: worker exited with code {code}")
+            if code == -9:
+                with contextlib.suppress(OSError):
+                    print(f"{name}: cgroup metrics: " + Path("/sys/fs/cgroup/memory.events").read_text().strip().replace("\n", ", "))
         except asyncio.CancelledError:
             if child and child.returncode is None:
                 child.terminate()
@@ -140,7 +146,7 @@ async def run_one(session, app):
             print(f"{name}: {e}")
         except (aiohttp.ClientError, OSError, TimeoutError, ValueError) as e:
             print(f"{name}: {type(e).__name__}; retrying")
-        await asyncio.sleep(20)
+        await asyncio.sleep(25 + START_DELAY[name])
 
 
 async def main():

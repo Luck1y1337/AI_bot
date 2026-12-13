@@ -7,6 +7,8 @@ RUN set -eu; \
       test "$(git -C /tmp/repo rev-parse FETCH_HEAD)" = "$2"; mkdir "$3"; git -C /tmp/repo archive "$2" | tar -x -C "$3"; rm -rf /tmp/repo; \
     done; \
     sed -i 's/drop_pending_updates=True/drop_pending_updates=False/g' support/bot.py jpn/bot.py oyama/main.py
+COPY patch_sources.py /tmp/patch_sources.py
+RUN python /tmp/patch_sources.py
 FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 WORKDIR /opt/bots
