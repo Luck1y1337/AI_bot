@@ -2,6 +2,8 @@
 import asyncio
 import contextlib
 import io
+import multiprocessing as mp
+import runpy
 import os
 from pathlib import Path
 import signal
@@ -98,6 +100,14 @@ async def restore(session, token, destination, tables):
             return
 
 
+def run_source(directory, entry, env):
+    os.environ.clear()
+    os.environ.update(env)
+    os.chdir(directory)
+    sys.path.insert(0, directory)
+    runpy.run_path(entry, run_name="__main__")
+
+
 async def run_one(session, app):
     name, token_var, app_token_var, entry, filename, tables = app
     await asyncio.sleep(START_DELAY[name])
@@ -126,21 +136,23 @@ async def run_one(session, app):
                         "ADMIN_USER_IDS": str(OWNER), "TIMEZONE": "Asia/Tashkent"})
             if name == "oyama":
                 env["MISTRAL_API_KEY"] = os.environ["MISTRAL_API_KEY"]
-            child = await asyncio.create_subprocess_exec(sys.executable, entry, cwd=ROOT / name, env=env)
+            child = mp.get_context("forkserver").Process(
+                target=run_source, args=(str(ROOT / name), entry, env), name=name)
+            child.start()
             print(f"{name}: worker started")
-            code = await child.wait()
+            await asyncio.to_thread(child.join)
+            code = child.exitcode
             print(f"{name}: worker exited with code {code}")
             if code == -9:
                 with contextlib.suppress(OSError):
                     print(f"{name}: cgroup metrics: " + Path("/sys/fs/cgroup/memory.events").read_text().strip().replace("\n", ", "))
         except asyncio.CancelledError:
-            if child and child.returncode is None:
+            if child and child.is_alive():
                 child.terminate()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(child.wait(), timeout=5)
-                if child.returncode is None:
+                await asyncio.to_thread(child.join, 5)
+                if child.is_alive():
                     child.kill()
-                    await child.wait()
+                    await asyncio.to_thread(child.join)
             raise
         except RuntimeError as e:
             print(f"{name}: {e}")
@@ -162,4 +174,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    mp.set_forkserver_preload(["aiogram", "aiosqlite", "apscheduler", "httpx"])
     asyncio.run(main())
